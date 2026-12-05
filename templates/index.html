@@ -19,7 +19,7 @@
         </div>
       </div>
       <div class="nav-actions">
-        <span class="badge champion-badge">🏆 Champion: Random Forest (AUC 0.867)</span>
+        <span class="badge champion-badge">{% if model_loaded %}🏆 Model: {{ model_name }}{% else %}⚠ Model not loaded{% endif %}</span>
         <button id="themeToggle" class="btn-icon" aria-label="Toggle Theme">
           <span id="themeIcon">🌙</span>
         </button>
@@ -47,83 +47,85 @@
         <form id="scoringForm" novalidate>
           <div id="errorAlert" class="alert alert-danger d-none" role="alert"></div>
 
-          <!-- Section 1: Demographics & Income -->
+          <!-- Section 1: Applicant -->
           <fieldset class="form-section">
-            <legend>👤 Personal & Household Liquidity</legend>
+            <legend>👤 Applicant & Credit Account</legend>
             <div class="input-grid">
               <div class="form-group">
-                <label for="age">Age <span class="required">*</span></label>
-                <input type="number" id="age" name="age" min="18" max="110" value="45" required>
-                <small class="helper-text">Legal adult age (18 - 110 years).</small>
+                <label for="LIMIT_BAL">Credit Limit <span class="required">*</span></label>
+                <input type="number" id="LIMIT_BAL" name="LIMIT_BAL" min="1" step="1000" value="200000" required>
+                <small class="helper-text">Total credit line (NT$, incl. family credit).</small>
               </div>
-
               <div class="form-group">
-                <label for="MonthlyIncome">Monthly Gross Income ($)</label>
-                <input type="number" id="MonthlyIncome" name="MonthlyIncome" min="0" step="100" placeholder="e.g. 7500">
-                <small class="helper-text">Leave blank if unverified / gig income.</small>
+                <label for="AGE">Age <span class="required">*</span></label>
+                <input type="number" id="AGE" name="AGE" min="18" max="110" value="40" required>
+                <small class="helper-text">18 – 110 years.</small>
               </div>
-
               <div class="form-group">
-                <label for="NumberOfDependents">Number of Dependents</label>
-                <input type="number" id="NumberOfDependents" name="NumberOfDependents" min="0" max="20" value="1">
-                <small class="helper-text">Family dependents excluding borrower.</small>
+                <label for="SEX">Sex <span class="required">*</span></label>
+                <select id="SEX" name="SEX">
+                  <option value="1">Male</option>
+                  <option value="2">Female</option>
+                </select>
+                <small class="helper-text">As coded in the training data.</small>
+              </div>
+              <div class="form-group">
+                <label for="EDUCATION">Education <span class="required">*</span></label>
+                <select id="EDUCATION" name="EDUCATION">
+                  <option value="1">Graduate school</option>
+                  <option value="2" selected>University</option>
+                  <option value="3">High school</option>
+                  <option value="4">Other</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="MARRIAGE">Marital Status <span class="required">*</span></label>
+                <select id="MARRIAGE" name="MARRIAGE">
+                  <option value="1">Married</option>
+                  <option value="2" selected>Single</option>
+                  <option value="3">Other</option>
+                </select>
               </div>
             </div>
           </fieldset>
 
-          <!-- Section 2: Leverage & Credit Lines -->
+          <!-- Section 2: Repayment status -->
           <fieldset class="form-section">
-            <legend>📊 Credit Utilization & Leverage</legend>
-            <div class="input-grid">
+            <legend>⏱ Repayment Status — last 6 months</legend>
+            <small class="helper-text">−2 = no consumption · −1 = paid in full · 0 = revolving credit · 1…9 = months of payment delay. Month 1 is the most recent.</small>
+            <div class="input-grid compact">
+              {% for i in range(1, 7) %}
               <div class="form-group">
-                <label for="RevolvingUtilizationOfUnsecuredLines">
-                  Revolving Credit Utilization <span class="required">*</span>
-                </label>
-                <input type="number" id="RevolvingUtilizationOfUnsecuredLines" name="RevolvingUtilizationOfUnsecuredLines" min="0" max="10" step="0.01" value="0.15" required>
-                <small class="helper-text">Balances ÷ Total Limits (0.15 = 15%, 1.0+ = maxed out).</small>
+                <label for="PAY_{{ i }}">Month {{ i }}{% if i == 1 %} (latest){% elif i == 6 %} (oldest){% endif %}</label>
+                <input type="number" id="PAY_{{ i }}" name="PAY_{{ i }}" min="-2" max="9" step="1" value="0" required>
               </div>
-
-              <div class="form-group">
-                <label for="DebtRatio">Debt-to-Income Ratio <span class="required">*</span></label>
-                <input type="number" id="DebtRatio" name="DebtRatio" min="0" max="50" step="0.01" value="0.25" required>
-                <small class="helper-text">Monthly debts ÷ Gross income (0.35 = 35%).</small>
-              </div>
-
-              <div class="form-group">
-                <label for="NumberOfOpenCreditLinesAndLoans">Open Credit Lines & Loans</label>
-                <input type="number" id="NumberOfOpenCreditLinesAndLoans" name="NumberOfOpenCreditLinesAndLoans" min="0" max="100" value="8">
-                <small class="helper-text">Total open installment, auto & credit lines.</small>
-              </div>
-
-              <div class="form-group">
-                <label for="NumberRealEstateLoansOrLines">Real Estate & Mortgages</label>
-                <input type="number" id="NumberRealEstateLoansOrLines" name="NumberRealEstateLoansOrLines" min="0" max="50" value="1">
-                <small class="helper-text">Active mortgages or home equity loans.</small>
-              </div>
+              {% endfor %}
             </div>
           </fieldset>
 
-          <!-- Section 3: Payment History -->
+          <!-- Section 3: Bill statements -->
           <fieldset class="form-section">
-            <legend>⏱ Payment History & Past Delinquencies (Past 2 Years)</legend>
-            <div class="input-grid">
+            <legend>🧾 Bill Statement Amounts — last 6 months</legend>
+            <div class="input-grid compact">
+              {% for i in range(1, 7) %}
               <div class="form-group">
-                <label for="NumberOfTime30-59DaysPastDueNotWorse">30–59 Days Past Due</label>
-                <input type="number" id="NumberOfTime30-59DaysPastDueNotWorse" name="NumberOfTime30-59DaysPastDueNotWorse" min="0" max="50" value="0">
-                <small class="helper-text">Minor late payment incidents.</small>
+                <label for="BILL_AMT{{ i }}">Bill {{ i }}{% if i == 1 %} (latest){% endif %}</label>
+                <input type="number" id="BILL_AMT{{ i }}" name="BILL_AMT{{ i }}" step="100" value="0" required>
               </div>
+              {% endfor %}
+            </div>
+          </fieldset>
 
+          <!-- Section 4: Payments made -->
+          <fieldset class="form-section">
+            <legend>💵 Amounts Paid — last 6 months</legend>
+            <div class="input-grid compact">
+              {% for i in range(1, 7) %}
               <div class="form-group">
-                <label for="NumberOfTime60-89DaysPastDueNotWorse">60–89 Days Past Due</label>
-                <input type="number" id="NumberOfTime60-89DaysPastDueNotWorse" name="NumberOfTime60-89DaysPastDueNotWorse" min="0" max="50" value="0">
-                <small class="helper-text">Moderate late payment incidents.</small>
+                <label for="PAY_AMT{{ i }}">Paid {{ i }}{% if i == 1 %} (latest){% endif %}</label>
+                <input type="number" id="PAY_AMT{{ i }}" name="PAY_AMT{{ i }}" min="0" step="100" value="0" required>
               </div>
-
-              <div class="form-group">
-                <label for="NumberOfTimes90DaysLate">90+ Days Severe Defaults</label>
-                <input type="number" id="NumberOfTimes90DaysLate" name="NumberOfTimes90DaysLate" min="0" max="50" value="0">
-                <small class="helper-text">Severe defaults (charge-off indicators).</small>
-              </div>
+              {% endfor %}
             </div>
           </fieldset>
 
@@ -152,7 +154,7 @@
             </svg>
             <div class="gauge-value">
               <span id="scoreValue" class="score-number">---</span>
-              <span class="score-scale">FICO Proxy (300 - 850)</span>
+              <span class="score-scale">Scorecard score (300 - 850)</span>
             </div>
           </div>
 
@@ -189,10 +191,10 @@
     <section class="card performance-card">
       <div class="card-header">
         <h2>Model Governance & Benchmark Validation</h2>
-        <span class="badge badge-info">Held-Out Test Set (30,000 Applicants)</span>
+        <span class="badge badge-info">UCI Credit Card Default · 30,000 clients · held-out test set</span>
       </div>
 
-      <!-- Metrics Table -->
+      {% if metrics %}
       <div class="table-responsive">
         <table class="table">
           <thead>
@@ -208,12 +210,10 @@
           </thead>
           <tbody>
             {% for row in metrics %}
-            <tr class="{{ 'highlight-row' if 'Random Forest' in row.Model else '' }}">
+            <tr class="{{ 'highlight-row' if 'XGBoost' in row.Model else '' }}">
               <td>
                 <strong>{{ row.Model }}</strong>
-                {% if 'Random Forest' in row.Model %}
-                  <span class="badge badge-champion">Champion</span>
-                {% endif %}
+                {% if 'XGBoost' in row.Model %}<span class="badge badge-champion">Deployed</span>{% endif %}
               </td>
               <td>{{ "%.2f"|format(row.Accuracy * 100) }}%</td>
               <td>{{ "%.4f"|format(row.Precision) }}</td>
@@ -222,54 +222,32 @@
               <td><strong>{{ "%.4f"|format(row['ROC-AUC']) }}</strong></td>
               <td><strong>{{ "%.4f"|format(row['PR-AUC']) }}</strong></td>
             </tr>
-            {% else %}
-            <tr>
-              <td colspan="7">Loading model benchmark metrics...</td>
-            </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      {% else %}
+      <p class="helper-text">No benchmark metrics added yet. Paste the results table from the Colab notebook into
+        <code>model/metrics.csv</code> (columns: Model, Accuracy, Precision, Recall, F1-Score, ROC-AUC, PR-AUC) and reload.</p>
+      {% endif %}
 
-      <!-- Diagnostic Plots Grid -->
+      {% if plots %}
       <h3 class="mt-4">Diagnostic Plots & Performance Curves</h3>
       <div class="plots-grid">
+        {% for p in plots %}
         <div class="plot-box">
-          <h4>Multi-Model ROC Curves</h4>
-          <img src="{{ url_for('static', filename='plots/roc_curves.png') }}" alt="ROC Curves Comparison" loading="lazy">
-          <p class="plot-caption">AUC = 0.8671: Demonstrates outstanding ranking discrimination across all cutoff levels.</p>
+          <h4>{{ p.title }}</h4>
+          <img src="{{ url_for('static', filename='plots/' + p.file) }}" alt="{{ p.title }}" loading="lazy">
         </div>
-
-        <div class="plot-box">
-          <h4>Precision-Recall Curves</h4>
-          <img src="{{ url_for('static', filename='plots/pr_curves.png') }}" alt="Precision-Recall Curves" loading="lazy">
-          <p class="plot-caption">PR-AUC = 0.4006: Over 6× better than the 6.68% baseline default frequency.</p>
-        </div>
-
-        <div class="plot-box">
-          <h4>Top 15 Risk Drivers</h4>
-          <img src="{{ url_for('static', filename='plots/feature_importances.png') }}" alt="Feature Importances" loading="lazy">
-          <p class="plot-caption">Revolving credit utilization and delinquency severity score drive over 60% of variance.</p>
-        </div>
-
-        <div class="plot-box">
-          <h4>Business Threshold Optimization</h4>
-          <img src="{{ url_for('static', filename='plots/threshold_tuning.png') }}" alt="Decision Threshold Tuning" loading="lazy">
-          <p class="plot-caption">Models asymmetric cost ($Cost_{FN} \approx 10 \times Cost_{FP}$) to minimize portfolio losses.</p>
-        </div>
-
-        <div class="plot-box">
-          <h4>Confusion Matrix (Random Forest)</h4>
-          <img src="{{ url_for('static', filename='plots/confusion_matrix_Random_Forest.png') }}" alt="Confusion Matrix" loading="lazy">
-          <p class="plot-caption">Evaluated on 30,000 independent held-out applicants never seen during training.</p>
-        </div>
+        {% endfor %}
       </div>
+      {% endif %}
     </section>
 
     <!-- Disclaimer & Footer -->
     <footer class="footer">
       <div class="disclaimer">
-        ⚖️ <strong>Regulatory Disclaimer:</strong> Educational Machine Learning project built on the Kaggle "Give Me Some Credit" benchmark dataset. Not intended for actual commercial lending, credit granting, or underwriting decisions.
+        ⚖️ <strong>Regulatory Disclaimer:</strong> Educational Machine Learning project built on the UCI "Default of Credit Card Clients" dataset (Taiwan, 2005). Not intended for actual commercial lending, credit granting, or underwriting decisions.
       </div>
       <p class="footer-links">
         <span>Antigravity ML Engineering Project</span> • 

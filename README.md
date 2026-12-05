@@ -1,208 +1,89 @@
-# 💳 Credit Risk & Default Scoring Web Application
+# 💳 Credit Scoring Web Application
 
-A lightweight, production-grade Flask web application and REST API for predicting loan applicant creditworthiness and probability of default within 2 years. Built on the Kaggle "Give Me Some Credit" benchmark dataset (150,000 borrowers) using a trained and optimized Random Forest classification pipeline.
+A Flask web app and REST API that predicts a credit-card client's **probability of default next month** and converts it to a 300–850 credit score with a risk tier and a recommended action.
 
----
-
-## 🚀 Key Features
-
-- **Champion ML Pipeline:** Tuned Random Forest Classifier achieving **0.8671 ROC-AUC** and **0.4006 PR-AUC** on held-out test data.
-- **Pure scikit-learn Export:** Model re-exported as a standalone `sklearn.pipeline.Pipeline` with compressed artifact size (3.0 MB), removing heavy resampling dependencies at runtime.
-- **REST API with Strict Validation:** Validates demographic and leverage constraints (e.g., $18 \le \text{age} \le 110$, non-negative delinquency counts).
-- **Responsive Modern UI:** Single-page interface with real-time FICO score gauge ($300 - 850$), color-coded risk tiers, asynchronous `fetch()` inference, dark/light mode toggle, and benchmark performance plots.
-- **Cloud-Ready:** Pre-configured for zero-configuration deployment on Render free tier via `render.yaml`.
+The model is an **XGBoost classifier** trained on the UCI *Default of Credit Card Clients* dataset (30,000 clients, 6 months of repayment history).
 
 ---
 
-## 📂 Repository Structure
+## How it works
+
+1. The form collects 23 raw inputs: credit limit, age, sex, education, marital status, and 6 months each of repayment status (`PAY_1…6`), bill amounts (`BILL_AMT1…6`) and amounts paid (`PAY_AMT1…6`).
+2. `features.py` rebuilds the same engineered features used in training (delay counts, utilisation, payment ratios, bill trend, …) → 52 model inputs.
+3. The model gives a raw probability, which is calibrated (Platt scaling) to a real default probability.
+4. The calibrated probability becomes a score (600 pts = 50:1 good/bad odds, +20 pts per doubling of odds, clipped to 300–850) and a tier:
+
+| Tier | Calibrated PD | Action |
+| :--- | :--- | :--- |
+| Low Risk | below ~15 % | Approve |
+| Moderate Risk | between | Manual review |
+| High Risk | at/above the model's tuned decision threshold | Decline |
+
+---
+
+## Repository structure
 
 ```text
-credit-scoring-web/
-├── app.py                      # Flask API and server entry point
-├── features.py                 # Custom transformers (FinancialFeatureEngineer, OutlierCapper)
+├── app.py                         # Flask app: validation, scoring, API
+├── features.py                    # Feature engineering (copied from the notebook)
 ├── model/
-│   ├── credit_model.joblib     # Serialized champion pipeline (compressed)
-│   └── metrics.csv             # Test set benchmark metrics
-├── static/
-│   ├── css/style.css           # Modern CSS (dark/light theme, responsive cards)
-│   ├── js/app.js               # Client-side form handler, gauge animation, presets
-│   └── plots/                  # 5 diagnostic performance plots
-│       ├── roc_curves.png
-│       ├── pr_curves.png
-│       ├── feature_importances.png
-│       ├── threshold_tuning.png
-│       └── confusion_matrix_Random_Forest.png
-├── templates/
-│   └── index.html              # Single-page web dashboard
-├── requirements.txt            # Pinned dependencies matching model training
-├── render.yaml                 # Infrastructure-as-code for Render deployment
-├── .gitignore
-└── README.md
+│   ├── credit_scoring_model.joblib   # bundle: model, calibrator, threshold, feature list
+│   └── metrics.csv                   # benchmark table shown on the page (fill from Colab)
+├── static/css, static/js          # UI
+├── static/plots/                  # drop any PNGs here; they appear on the page
+├── templates/index.html
+├── test_app.py
+├── requirements.txt
+└── render.yaml
 ```
 
----
-
-## 💻 Local Setup & Execution
-
-### 1. Clone & Install Dependencies
+## Run locally
 
 ```bash
-git clone https://github.com/furydarkknight/CodeAlpha_Credit-scoring-model.git
-cd CodeAlpha_Credit-scoring-model
-
-# Install dependencies
 pip install -r requirements.txt
+python app.py            # http://localhost:5000
+python test_app.py       # run the tests
 ```
 
-### 2. Run Locally
+`requirements.txt` includes **xgboost**, which is needed to load the model. If it is missing, the app still starts, but `/health` shows `"model_loaded": false`.
+
+> The model file was saved from Colab (scikit-learn 1.6.1). If you see version warnings or load errors, install the same versions that Colab used.
+
+## Showing your results on the page
+
+- **Metrics table:** paste the results table from the notebook into `model/metrics.csv` with the columns `Model,Accuracy,Precision,Recall,F1-Score,ROC-AUC,PR-AUC` (accuracy and recall as fractions, e.g. `0.7934`). The row whose name contains "XGBoost" is highlighted.
+- **Plots:** save the notebook's ROC, precision–recall and feature-importance figures as PNG files into `static/plots/`.
+
+## API
+
+`GET /health`
+
+`POST /predict` (JSON). Example:
 
 ```bash
-python app.py
+curl -X POST http://localhost:5000/predict -H "Content-Type: application/json" -d '{
+  "LIMIT_BAL": 200000, "AGE": 42, "SEX": 2, "EDUCATION": 2, "MARRIAGE": 1,
+  "PAY_1": -1, "PAY_2": -1, "PAY_3": -1, "PAY_4": -1, "PAY_5": -1, "PAY_6": -1,
+  "BILL_AMT1": 15000, "BILL_AMT2": 12000, "BILL_AMT3": 14000, "BILL_AMT4": 13000, "BILL_AMT5": 16000, "BILL_AMT6": 15000,
+  "PAY_AMT1": 12000, "PAY_AMT2": 14000, "PAY_AMT3": 13000, "PAY_AMT4": 16000, "PAY_AMT5": 15000, "PAY_AMT6": 15000
+}'
 ```
 
-The application will start on `http://localhost:5000`.
+Response fields: `probability_of_default`, `probability_of_default_pct`, `credit_score`, `risk_tier`, `decision`, `factors`, `model`.
 
----
+| Field | Meaning |
+| :--- | :--- |
+| `SEX` | 1 = male, 2 = female |
+| `EDUCATION` | 1 = graduate school, 2 = university, 3 = high school, 4 = other |
+| `MARRIAGE` | 1 = married, 2 = single, 3 = other |
+| `PAY_1…6` | −2 no consumption, −1 paid in full, 0 revolving, 1…9 months overdue (`PAY_1` = most recent month) |
+| `BILL_AMT1…6`, `PAY_AMT1…6` | amounts, most recent month first |
 
-## 📡 REST API Documentation & `curl` Examples
+Invalid input returns HTTP 400 with `{"error": "Validation Error", "messages": [...]}`.
 
-### 1. Health Check
-```bash
-curl -X GET http://localhost:5000/health
-```
+## Deploy on Render
 
-**Response (HTTP 200):**
-```json
-{
-  "status": "ok",
-  "model_loaded": true
-}
-```
-
-### 2. Clean, Low-Risk Applicant (Approved)
-```bash
-curl -X POST http://localhost:5000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "age": 45,
-    "MonthlyIncome": 8000,
-    "NumberOfDependents": 1,
-    "RevolvingUtilizationOfUnsecuredLines": 0.10,
-    "DebtRatio": 0.20,
-    "NumberOfOpenCreditLinesAndLoans": 8,
-    "NumberRealEstateLoansOrLines": 1,
-    "NumberOfTime30-59DaysPastDueNotWorse": 0,
-    "NumberOfTime60-89DaysPastDueNotWorse": 0,
-    "NumberOfTimes90DaysLate": 0
-  }'
-```
-
-**Response (HTTP 200):**
-```json
-{
-  "credit_score": 782,
-  "decision": "APPROVE (Standard Terms)",
-  "factors": [
-    "None (Clean financial and credit profile)"
-  ],
-  "probability_of_default": 0.1235,
-  "probability_of_default_pct": "12.35%",
-  "risk_tier": "Low Risk"
-}
-```
-
-### 3. Distressed, High-Risk Applicant (Declined)
-```bash
-curl -X POST http://localhost:5000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "age": 30,
-    "MonthlyIncome": 3200,
-    "NumberOfDependents": 2,
-    "RevolvingUtilizationOfUnsecuredLines": 1.20,
-    "DebtRatio": 0.80,
-    "NumberOfOpenCreditLinesAndLoans": 12,
-    "NumberRealEstateLoansOrLines": 2,
-    "NumberOfTime30-59DaysPastDueNotWorse": 2,
-    "NumberOfTime60-89DaysPastDueNotWorse": 1,
-    "NumberOfTimes90DaysLate": 3
-  }'
-```
-
-**Response (HTTP 200):**
-```json
-{
-  "credit_score": 361,
-  "decision": "DECLINE (Adverse Action Notice Required)",
-  "factors": [
-    "High revolving credit card utilization (120.0%)",
-    "Past payment delinquencies recorded (6 total late payment incidents)",
-    "Elevated debt-to-income ratio (80.0%)"
-  ],
-  "probability_of_default": 0.8889,
-  "probability_of_default_pct": "88.89%",
-  "risk_tier": "High Risk"
-}
-```
-
-### 4. Input Validation Error Handling
-```bash
-curl -X POST http://localhost:5000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "age": 14,
-    "RevolvingUtilizationOfUnsecuredLines": -0.5,
-    "DebtRatio": 0.3
-  }'
-```
-
-**Response (HTTP 400):**
-```json
-{
-  "error": "Validation Error",
-  "messages": [
-    "Age must be between 18 and 110 years.",
-    "Credit card utilization cannot be negative."
-  ]
-}
-```
-
----
-
-## ☁️ Deployment on Render
-
-### Option 1: Blueprint Deploy (Recommended)
-1. Fork or push this repository to GitHub.
-2. Sign in to [Render](https://render.com).
-3. Click **New +** -> **Blueprint**.
-4. Connect your GitHub repository: `furydarkknight/CodeAlpha_Credit-scoring-model`.
-5. Render detects `render.yaml` automatically and configures the web service.
-6. Click **Apply** to deploy.
-
-### Option 2: Manual Web Service
-1. Click **New +** -> **Web Service**.
-2. Select your repository.
-3. Configure the service settings:
-   - **Environment:** `Python 3`
-   - **Branch:** `main`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `gunicorn app:app --workers 1 --timeout 120`
-   - **Health Check Path:** `/health`
-4. Under **Advanced** -> **Environment Variables**, add:
-   - `PYTHON_VERSION`: `3.12.7`
-5. Click **Create Web Service**.
-
----
-
-## 📊 Benchmark Test Metrics
-
-| Model Candidate | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression | 79.47% | 0.2129 | 76.86% | 0.3335 | 0.8616 | 0.3827 |
-| Decision Tree | 80.43% | 0.2196 | 75.51% | 0.3402 | 0.8569 | 0.3720 |
-| **Random Forest (Champion 🏆)** | **80.54%** | **0.2238** | **77.46%** | **0.3473** | **0.8671** | **0.4006** |
-
----
+Push to GitHub, then **New + → Blueprint**; `render.yaml` configures the service (`gunicorn app:app`, health check `/health`).
 
 ## ⚖️ Disclaimer
-*Educational Machine Learning project. Developed for academic and demonstration purposes; not for commercial credit approval or real-world consumer underwriting decisions.*
+Educational machine-learning project built on public data from Taiwan (2005). Not for real-world credit decisions. Fairness checks (e.g. on sex and age) are required before any real use.

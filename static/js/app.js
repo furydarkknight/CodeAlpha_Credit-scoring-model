@@ -44,30 +44,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnHighRisk = document.getElementById("btnHighRisk");
 
   const lowRiskPreset = {
-    age: 45,
-    MonthlyIncome: 8000,
-    NumberOfDependents: 1,
-    RevolvingUtilizationOfUnsecuredLines: 0.10,
-    DebtRatio: 0.20,
-    NumberOfOpenCreditLinesAndLoans: 8,
-    NumberRealEstateLoansOrLines: 1,
-    NumberOfTime30-59DaysPastDueNotWorse: 0,
-    NumberOfTime60-89DaysPastDueNotWorse: 0,
-    NumberOfTimes90DaysLate: 0
+    LIMIT_BAL: 200000, AGE: 42, SEX: 2, EDUCATION: 2, MARRIAGE: 1,
+    PAY_1: -1, PAY_2: -1, PAY_3: -1, PAY_4: -1, PAY_5: -1, PAY_6: -1,
+    BILL_AMT1: 15000, BILL_AMT2: 12000, BILL_AMT3: 14000, BILL_AMT4: 13000, BILL_AMT5: 16000, BILL_AMT6: 15000,
+    PAY_AMT1: 12000, PAY_AMT2: 14000, PAY_AMT3: 13000, PAY_AMT4: 16000, PAY_AMT5: 15000, PAY_AMT6: 15000
   };
 
   const highRiskPreset = {
-    age: 30,
-    MonthlyIncome: 3200,
-    NumberOfDependents: 2,
-    RevolvingUtilizationOfUnsecuredLines: 1.20,
-    DebtRatio: 0.80,
-    NumberOfOpenCreditLinesAndLoans: 12,
-    NumberRealEstateLoansOrLines: 2,
-    NumberOfTime30-59DaysPastDueNotWorse: 2,
-    NumberOfTime60-89DaysPastDueNotWorse: 1,
-    NumberOfTimes90DaysLate: 3
+    LIMIT_BAL: 50000, AGE: 27, SEX: 1, EDUCATION: 3, MARRIAGE: 2,
+    PAY_1: 3, PAY_2: 3, PAY_3: 2, PAY_4: 2, PAY_5: 2, PAY_6: 2,
+    BILL_AMT1: 49000, BILL_AMT2: 48500, BILL_AMT3: 47800, BILL_AMT4: 46500, BILL_AMT5: 45900, BILL_AMT6: 44000,
+    PAY_AMT1: 0, PAY_AMT2: 1500, PAY_AMT3: 0, PAY_AMT4: 0, PAY_AMT5: 1000, PAY_AMT6: 0
   };
+
+  // Every field the API expects, in form order
+  const FIELDS = [
+    "LIMIT_BAL", "AGE", "SEX", "EDUCATION", "MARRIAGE",
+    "PAY_1", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6",
+    "BILL_AMT1", "BILL_AMT2", "BILL_AMT3", "BILL_AMT4", "BILL_AMT5", "BILL_AMT6",
+    "PAY_AMT1", "PAY_AMT2", "PAY_AMT3", "PAY_AMT4", "PAY_AMT5", "PAY_AMT6"
+  ];
 
   function populateForm(data) {
     for (const [key, val] of Object.entries(data)) {
@@ -108,22 +104,12 @@ document.addEventListener("DOMContentLoaded", () => {
     errorAlert.classList.add("d-none");
     errorAlert.textContent = "";
 
-    // Read form values
-    const incomeRaw = document.getElementById("MonthlyIncome").value.trim();
-    const dependentsRaw = document.getElementById("NumberOfDependents").value.trim();
-
-    const payload = {
-      age: parseInt(document.getElementById("age").value, 10),
-      RevolvingUtilizationOfUnsecuredLines: parseFloat(document.getElementById("RevolvingUtilizationOfUnsecuredLines").value),
-      DebtRatio: parseFloat(document.getElementById("DebtRatio").value),
-      NumberOfOpenCreditLinesAndLoans: parseInt(document.getElementById("NumberOfOpenCreditLinesAndLoans").value, 10) || 0,
-      NumberRealEstateLoansOrLines: parseInt(document.getElementById("NumberRealEstateLoansOrLines").value, 10) || 0,
-      NumberOfTime30-59DaysPastDueNotWorse: parseInt(document.getElementById("NumberOfTime30-59DaysPastDueNotWorse").value, 10) || 0,
-      NumberOfTime60-89DaysPastDueNotWorse: parseInt(document.getElementById("NumberOfTime60-89DaysPastDueNotWorse").value, 10) || 0,
-      NumberOfTimes90DaysLate: parseInt(document.getElementById("NumberOfTimes90DaysLate").value, 10) || 0,
-      MonthlyIncome: incomeRaw === "" ? null : parseFloat(incomeRaw),
-      NumberOfDependents: dependentsRaw === "" ? null : parseFloat(dependentsRaw)
-    };
+    // Read form values (empty box -> null so the server reports it as missing)
+    const payload = {};
+    FIELDS.forEach((id) => {
+      const raw = document.getElementById(id).value.trim();
+      payload[id] = raw === "" ? null : Number(raw);
+    });
 
     // UI Loading state
     btnSubmit.disabled = true;

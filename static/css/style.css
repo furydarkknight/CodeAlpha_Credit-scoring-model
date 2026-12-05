@@ -647,3 +647,23 @@ body {
 .footer-links a:hover {
   text-decoration: underline;
 }
+
+/* --- Additions for the credit-card-default form --- */
+.form-group select {
+  font-family: inherit;
+  font-size: 0.9rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  outline: none;
+}
+.form-group select:focus {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+.input-grid.compact {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  margin-top: 0.5rem;
+}

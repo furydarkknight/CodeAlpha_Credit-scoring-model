@@ -1,116 +1,88 @@
 """
 test_app.py
 -----------
-Automated test suite verifying:
-1. /health endpoint returns 200 and {"status": "ok", "model_loaded": true}
-2. /predict with clean profile returns 200, Low Risk, high credit score
-3. /predict with risky profile returns 200, High Risk, low credit score
-4. Clean profile scores significantly better than risky profile
-5. /predict with invalid inputs returns 400 with descriptive error messages
-6. GET / renders HTML UI with status 200
+Checks the web app end to end with the real model bundle:
+  1. /health is OK and the model is loaded
+  2. GET / renders the UI
+  3. A clean repayment history scores better than a delinquent one
+  4. Bad input is rejected with HTTP 400 and clear messages
+
+Run:  python test_app.py
 """
 
 import json
 import unittest
 from app import app
 
+CLEAN = {
+    "LIMIT_BAL": 200000, "AGE": 42, "SEX": 2, "EDUCATION": 2, "MARRIAGE": 1,
+    "PAY_1": -1, "PAY_2": -1, "PAY_3": -1, "PAY_4": -1, "PAY_5": -1, "PAY_6": -1,
+    "BILL_AMT1": 15000, "BILL_AMT2": 12000, "BILL_AMT3": 14000, "BILL_AMT4": 13000, "BILL_AMT5": 16000, "BILL_AMT6": 15000,
+    "PAY_AMT1": 12000, "PAY_AMT2": 14000, "PAY_AMT3": 13000, "PAY_AMT4": 16000, "PAY_AMT5": 15000, "PAY_AMT6": 15000,
+}
+RISKY = {
+    "LIMIT_BAL": 50000, "AGE": 27, "SEX": 1, "EDUCATION": 3, "MARRIAGE": 2,
+    "PAY_1": 3, "PAY_2": 3, "PAY_3": 2, "PAY_4": 2, "PAY_5": 2, "PAY_6": 2,
+    "BILL_AMT1": 49000, "BILL_AMT2": 48500, "BILL_AMT3": 47800, "BILL_AMT4": 46500, "BILL_AMT5": 45900, "BILL_AMT6": 44000,
+    "PAY_AMT1": 0, "PAY_AMT2": 1500, "PAY_AMT3": 0, "PAY_AMT4": 0, "PAY_AMT5": 1000, "PAY_AMT6": 0,
+}
+TIERS = {"Low Risk", "Moderate Risk", "High Risk"}
+
+
 class CreditAppTestCase(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
         self.client = app.test_client()
 
-    def test_01_health_endpoint(self):
-        response = self.client.get("/health")
-        self.assertEqual(response.status_code, 200)
-        data = response.get_json()
-        self.assertEqual(data.get("status"), "ok")
-        self.assertTrue(data.get("model_loaded"))
-        print("\n[PASS] GET /health returned 200 and valid status payload.")
+    def post(self, payload):
+        return self.client.post("/predict", data=json.dumps(payload), content_type="application/json")
 
-    def test_02_index_page(self):
-        response = self.client.get("/")
-        self.assertEqual(response.status_code, 200)
-        html = response.get_data(as_text=True)
+    def test_01_health(self):
+        r = self.client.get("/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.get_json()["model_loaded"], "Model failed to load - is xgboost installed?")
+
+    def test_02_index(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
         self.assertIn("Credit Scoring System", html)
-        self.assertIn("Applicant Financial Profile", html)
-        self.assertIn("Random Forest", html)
-        print("[PASS] GET / rendered UI template successfully.")
+        self.assertIn("Applicant", html)
 
-    def test_03_clean_vs_risky_predictions(self):
-        clean_profile = {
-            "age": 45,
-            "MonthlyIncome": 8000.0,
-            "NumberOfDependents": 1.0,
-            "RevolvingUtilizationOfUnsecuredLines": 0.10,
-            "DebtRatio": 0.20,
-            "NumberOfOpenCreditLinesAndLoans": 8,
-            "NumberRealEstateLoansOrLines": 1,
-            "NumberOfTime30-59DaysPastDueNotWorse": 0,
-            "NumberOfTime60-89DaysPastDueNotWorse": 0,
-            "NumberOfTimes90DaysLate": 0
-        }
+    def test_03_clean_vs_risky(self):
+        rc, rr = self.post(CLEAN), self.post(RISKY)
+        self.assertEqual(rc.status_code, 200)
+        self.assertEqual(rr.status_code, 200)
+        c, r = rc.get_json(), rr.get_json()
+        print(f"\nClean : PD {c['probability_of_default_pct']} | score {c['credit_score']} | {c['risk_tier']} | {c['decision']}")
+        print(f"Risky : PD {r['probability_of_default_pct']} | score {r['credit_score']} | {r['risk_tier']} | {r['decision']}")
+        self.assertIn(c["risk_tier"], TIERS)
+        self.assertIn(r["risk_tier"], TIERS)
+        self.assertLess(c["probability_of_default"], r["probability_of_default"])
+        self.assertGreater(c["credit_score"], r["credit_score"])
+        self.assertTrue(300 <= r["credit_score"] <= c["credit_score"] <= 850)
 
-        risky_profile = {
-            "age": 30,
-            "MonthlyIncome": 3200.0,
-            "NumberOfDependents": 2.0,
-            "RevolvingUtilizationOfUnsecuredLines": 1.20,
-            "DebtRatio": 0.80,
-            "NumberOfOpenCreditLinesAndLoans": 12,
-            "NumberRealEstateLoansOrLines": 2,
-            "NumberOfTime30-59DaysPastDueNotWorse": 2,
-            "NumberOfTime60-89DaysPastDueNotWorse": 1,
-            "NumberOfTimes90DaysLate": 3
-        }
-
-        # Clean Profile
-        res_clean = self.client.post(
-            "/predict",
-            data=json.dumps(clean_profile),
-            content_type="application/json"
-        )
-        self.assertEqual(res_clean.status_code, 200)
-        data_clean = res_clean.get_json()
-
-        # Risky Profile
-        res_risky = self.client.post(
-            "/predict",
-            data=json.dumps(risky_profile),
-            content_type="application/json"
-        )
-        self.assertEqual(res_risky.status_code, 200)
-        data_risky = res_risky.get_json()
-
-        print("\n--- Predictions Comparison ---")
-        print(f"Clean Profile  -> PD: {data_clean['probability_of_default_pct']} | Score: {data_clean['credit_score']} | Tier: {data_clean['risk_tier']} | Decision: {data_clean['decision']}")
-        print(f"Risky Profile  -> PD: {data_risky['probability_of_default_pct']} | Score: {data_risky['credit_score']} | Tier: {data_risky['risk_tier']} | Decision: {data_risky['decision']}")
-
-        # Assertions
-        self.assertEqual(data_clean["risk_tier"], "Low Risk")
-        self.assertEqual(data_risky["risk_tier"], "High Risk")
-        self.assertGreater(data_clean["credit_score"], data_risky["credit_score"])
-        self.assertLess(data_clean["probability_of_default"], data_risky["probability_of_default"])
-        print("[PASS] Clean applicant scored significantly better than risky applicant!")
-
-    def test_04_validation_errors(self):
-        invalid_cases = [
-            ({"age": 14, "RevolvingUtilizationOfUnsecuredLines": 0.2, "DebtRatio": 0.3}, "Age must be between 18 and 110"),
-            ({"age": 45, "RevolvingUtilizationOfUnsecuredLines": -0.5, "DebtRatio": 0.3}, "Credit card utilization cannot be negative"),
-            ({"age": 45, "RevolvingUtilizationOfUnsecuredLines": 0.2, "DebtRatio": -1.0}, "Debt-to-income ratio cannot be negative"),
-            ({"age": 45, "RevolvingUtilizationOfUnsecuredLines": 0.2, "DebtRatio": 0.3, "NumberOfTimes90DaysLate": -2}, "cannot be negative"),
-            ({"age": 45, "RevolvingUtilizationOfUnsecuredLines": 0.2, "DebtRatio": 0.3, "MonthlyIncome": -500}, "Monthly income cannot be negative"),
+    def test_04_validation(self):
+        cases = [
+            ({}, "is required"),
+            (dict(CLEAN, AGE=14), "Age must be at least 18"),
+            (dict(CLEAN, LIMIT_BAL=0), "Credit limit must be greater than 0"),
+            (dict(CLEAN, SEX=3), "Sex must be"),
+            (dict(CLEAN, EDUCATION=9), "Education must be"),
+            (dict(CLEAN, PAY_1=12), "Repayment status month 1 must be at most 9"),
+            (dict(CLEAN, PAY_AMT2=-5), "Payment amount month 2 must be at least 0"),
+            (dict(CLEAN, BILL_AMT3="abc"), "Bill amount month 3 must be a valid number"),
         ]
+        for payload, expected in cases:
+            r = self.post(payload)
+            self.assertEqual(r.status_code, 400, payload)
+            msgs = r.get_json().get("messages", [])
+            self.assertTrue(any(expected.lower() in m.lower() for m in msgs), f"{expected!r} not in {msgs}")
 
-        for payload, expected_substring in invalid_cases:
-            res = self.client.post("/predict", data=json.dumps(payload), content_type="application/json")
-            self.assertEqual(res.status_code, 400)
-            data = res.get_json()
-            self.assertEqual(data.get("error"), "Validation Error")
-            error_found = any(expected_substring.lower() in msg.lower() for msg in data.get("messages", []))
-            self.assertTrue(error_found, f"Expected '{expected_substring}' in {data.get('messages')}")
-
-        print("[PASS] Validation errors correctly returned HTTP 400 with informative messages.")
+    def test_05_wrong_content_type(self):
+        r = self.client.post("/predict", data="x", content_type="text/plain")
+        self.assertEqual(r.status_code, 400)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)
