@@ -1,4 +1,4 @@
-# 💳 Credit Scoring Web Application
+# 💳 Credit Scoring Web Application.
 
 A Flask web app and REST API that predicts a credit-card client's **probability of default next month** and converts it to a 300–850 credit score with a risk tier and a recommended action.
 
